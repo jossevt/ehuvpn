@@ -1,0 +1,6 @@
+__pycache__/
+*.cookie
+.svpncookie
+build/
+*.log
+.DS_Store

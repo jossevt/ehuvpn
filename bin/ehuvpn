@@ -1,0 +1,76 @@
+#!/bin/bash
+# ehuvpn: atajo para el cliente fortivpn.  Instalación: ln -s "$PWD/bin/ehuvpn" ~/.local/bin/ehuvpn
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+PY="$(command -v python3)"      # el python del usuario (sudo usaría el de /usr/bin)
+LOG=/var/log/ehuvpn.log
+cd "$DIR"                       # python -m fortivpn necesita el proyecto en el cwd
+
+fvpn()      { "$PY" -m fortivpn "$@"; }
+ROOT_PY=/usr/local/lib/ehuvpn/ehuvpn-root.py   # copia de root (ehuvpn instalar)
+
+fvpn_root() {
+  if [ -f "$ROOT_PY" ]; then
+    # sin contraseña gracias a /etc/sudoers.d/ehuvpn
+    if ! diff -rq -x __pycache__ "$DIR/fortivpn" "${ROOT_PY%/*}/fortivpn" >/dev/null 2>&1; then
+      echo "aviso: el código ha cambiado desde la instalación; actualiza con: ehuvpn instalar" >&2
+    fi
+    sudo /usr/bin/python3 -I "$ROOT_PY" "$@"
+  else
+    sudo "$PY" -m fortivpn "$@"
+  fi
+}
+
+# Icono de la barra de menús (Swift). Se compila como tu usuario, solo si cambió.
+build_menu() {
+  local src="$DIR/menubar/EhuVpnMenu.swift" bin="$DIR/build/EhuVpnMenu"
+  command -v swiftc >/dev/null || { echo "aviso: sin swiftc no hay icono (xcode-select --install)" >&2; return 0; }
+  if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+    echo "Compilando el icono de la barra de menús (tarda ~40 s la primera vez)..."
+    mkdir -p "$DIR/build"
+    swiftc -O -o "$bin" "$src"
+  fi
+}
+
+cmd="${1:-status}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  up)     fvpn_root --up --background "$@" ;;     # pide OTP y devuelve la terminal
+  fg)     fvpn_root --up "$@" ;;                  # en primer plano (Ctrl+C para salir)
+  down)   fvpn_root --down ;;
+  status) fvpn --status ;;
+  log)    exec tail -n "${1:-40}" -F "$LOG" ;;
+  test)   fvpn_root --selftest "$@" ;;
+  restart) fvpn_root --down; fvpn_root --up --background "$@" ;;
+  instalar)
+    build_menu
+    sudo /bin/bash "$DIR/bin/install-root.sh" install "$(id -un)" ;;
+  compilar-icono) build_menu ;;
+  desinstalar) sudo /bin/bash "$DIR/bin/install-root.sh" uninstall ;;
+  importar)      fvpn --import-csv "${1:?uso: ehuvpn importar FICHERO.csv}" ;;
+  guardar-otp)   fvpn --save-otp "$@" ;;
+  comprobar-clave) fvpn --check-password "$@" ;;
+  guardar-clave) fvpn --save-password "$@" ;;
+  olvidar-clave) fvpn --forget-password ;;
+  -h|--help|help)
+    cat <<'USO'
+ehuvpn up            conectar (contraseña del llavero, pide OTP) y seguir en segundo plano
+ehuvpn down          desconectar y restaurar rutas/DNS
+ehuvpn status        estado (sin sudo)      ehuvpn log [N]   seguir el log
+ehuvpn fg            conectar en primer plano (Ctrl+C para salir)
+ehuvpn test          autodiagnóstico (conecta, prueba y se apaga)
+ehuvpn restart       down + up
+ehuvpn guardar-clave [-u USUARIO] guardar usuario y contraseña en el llavero (una vez)
+ehuvpn importar FICHERO.csv      contraseña + OTP de loginsso.ehu.es desde «Exportar contraseñas»
+ehuvpn guardar-otp               pegar a mano la semilla TOTP (otpauth://... o base32)
+ehuvpn comprobar-clave           ¿es correcta la del llavero? (en local, no gasta intentos)
+ehuvpn olvidar-clave             borrar contraseña y semilla OTP del llavero
+(ehuvpn up --ask-otp pide el OTP a mano aunque haya semilla)
+ehuvpn instalar      permitir up/down/test SIN contraseña de sudo (repetir si cambias el código)
+ehuvpn desinstalar   quitar ese permiso
+Opciones extra de up/fg/test se pasan tal cual (p. ej. ehuvpn up -v, ehuvpn fg --route 10.0.0.0/8)
+USO
+    ;;
+  *) echo "ehuvpn: orden desconocida '$cmd' (ehuvpn help)" >&2; exit 2 ;;
+esac
