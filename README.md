@@ -1,5 +1,9 @@
 # ehuvpn
 
+> 🍎 **Solo funciona en macOS.** Usa piezas propias del Mac: la interfaz
+> `utun`, `scutil` para el DNS, el llavero y la barra de menús. No funciona en
+> Windows ni en Linux.
+
 Cliente para la **VPN de la UPV/EHU** (`vpn2.ehu.eus`, SSL VPN de Fortinet) en
 **macOS**, desde la terminal. Sustituye a FortiClient:
 
